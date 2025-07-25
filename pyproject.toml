@@ -1,0 +1,24 @@
+[[tool.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true
+[project]
+name = "sam2unet"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.116.1",
+    "ipdb>=0.13.13",
+    "lightning>=2.5.2",
+    "onnx>=1.18.0",
+    "onnxruntime>=1.22.1",
+    "onnxsim>=0.4.36",
+    "opencv-python>=4.12.0.88",
+    "pre-commit>=4.2.0",
+    "pytest>=8.4.1",
+    "rich>=14.0.0",
+    "rootutils>=1.0.7",
+    "scipy>=1.15.3",
+    "torchmetrics>=1.8.0",
+]

@@ -6,7 +6,7 @@ defaults:
   - data: sam2
   - model: sam2
   - callbacks: default
-  - logger: null # set logger here or use command line (e.g. `python train.py logger=tensorboard`)
+  - logger: tensorboard # set logger here or use command line (e.g. `python train.py logger=tensorboard`)
   - trainer: default
   - paths: default
   - extras: default
@@ -27,7 +27,7 @@ defaults:
   - debug: null
 
 data:
-  data_dir: ${paths.data_dir}
+  data_dir: /home/guozebin/workspace/sam2unet/dataset/Photovoltaic_hotspot_segment_dataset_v2 #${paths.data_dir}
 # task name, determines output directory path
 task_name: "train"
 

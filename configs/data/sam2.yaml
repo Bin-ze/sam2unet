@@ -1,0 +1,5 @@
+_target_: src.data.sam2_datamodule.SAM2DataModule
+data_dir: ${paths.data_dir}
+batch_size: 8 # Needs to be divisible by the number of devices (e.g., if in a distributed setup)
+num_workers: 8
+pin_memory: False

@@ -10,13 +10,16 @@ scheduler:
   _target_: torch.optim.lr_scheduler.CosineAnnealingLR
   _partial_: true
   T_max: 10
-  eta_min: 1.0e-7
+  eta_min: 1.0e-5
 
+num_classes: 2
 
 net:
   _target_: src.models.components.model.SAM2UNet
   checkpoint_path: ./ckpts/sam2.1_hiera_tiny.pt
   model_cfg: configs/sam2.1/sam2.1_hiera_t.yaml
+  num_classes: ${model.num_classes}
+
 
 # compile model for faster training with pytorch 2.0
 compile: false

@@ -13,6 +13,7 @@ def export_ckpt_to_onnx(
     onnx_path: str,
     input_shape: Tuple[int, int, int, int] = (1, 3, 1024, 1024),
     model_cfg: str = "sam2_hiera_t.yaml",
+    num_classes: int = None, 
     opset_version: int = 17,
     simplify: bool = True
 ) -> None:
@@ -27,7 +28,7 @@ def export_ckpt_to_onnx(
         simplify (bool): 是否简化ONNX模型
     """
     # 加载模型
-    net = SAM2UNet(checkpoint_path=None, model_cfg=model_cfg).cpu()
+    net = SAM2UNet(checkpoint_path=None, model_cfg=model_cfg, num_classes=num_classes).cpu()
     model = SAM2LitModule(net=net, optimizer=None, scheduler=None)
     state_dict = torch.load(ckpt_path, map_location='cpu', weights_only=False)
     # import ipdb; ipdb.set_trace()
@@ -71,6 +72,7 @@ if __name__ == "__main__":
     parser.add_argument('--onnx_path', type=str, required=True, help='导出ONNX文件保存路径')
     parser.add_argument('--input_shape', type=int, nargs=4, default=[1, 3, 1024, 1024], help='输入张量形状，默认(1, 3, 1024, 1024)')
     parser.add_argument('--model_cfg', type=str, default='sam2_hiera_t.yaml', help='模型配置文件名')
+    parser.add_argument('--num_classes', type=int, default=21, help='dataset num classes')
     parser.add_argument('--opset_version', type=int, default=17, help='ONNX导出opset版本')
     parser.add_argument('--simplify', action='store_true', help='是否简化ONNX模型')
 
@@ -81,6 +83,7 @@ if __name__ == "__main__":
         onnx_path=args.onnx_path,
         input_shape=tuple(args.input_shape),
         model_cfg=args.model_cfg,
+        num_classes=args.num_classes,
         opset_version=args.opset_version,
         simplify=args.simplify
     )

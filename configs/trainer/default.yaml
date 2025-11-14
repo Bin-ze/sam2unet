@@ -3,11 +3,11 @@ _target_: lightning.pytorch.trainer.Trainer
 default_root_dir: ${paths.output_dir}
 
 min_epochs: 1 # prevents early stopping
-max_epochs: 10
+max_epochs: 20
 
 strategy: ddp_find_unused_parameters_true
 # accelerator: gpu
-devices: 2
+devices: 1
 
 # mixed precision for extra swspeed-up
 # precision: 16

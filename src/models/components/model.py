@@ -201,7 +201,7 @@ class SAM2UNet(nn.Module):
     - Up模块逐步上采样并融合特征。
     - 输出主分割图和两个辅助分割图。
     """
-    def __init__(self, checkpoint_path: str = None, model_cfg: str = "sam2_hiera_t.yaml") -> None:
+    def __init__(self, checkpoint_path: str = None, model_cfg: str = "sam2_hiera_t.yaml", num_classes: int = None) -> None:
         """
         参数:
             checkpoint_path (str, 可选): SAM2权重路径
@@ -245,9 +245,10 @@ class SAM2UNet(nn.Module):
         self.up3: Up = (Up(128, 64))
         self.up4: Up = (Up(128, 64))
         # 辅助输出
-        self.side1: nn.Conv2d = nn.Conv2d(64, 1, kernel_size=1)
-        self.side2: nn.Conv2d = nn.Conv2d(64, 1, kernel_size=1)
-        self.head: nn.Conv2d = nn.Conv2d(64, 1, kernel_size=1)
+        self.side1: nn.Conv2d = nn.Conv2d(64, num_classes, kernel_size=1)
+        self.side2: nn.Conv2d = nn.Conv2d(64, num_classes, kernel_size=1)
+        self.head: nn.Conv2d = nn.Conv2d(64, num_classes, kernel_size=1)
+        
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """
         参数:

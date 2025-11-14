@@ -1,13 +1,16 @@
 from typing import Any, Dict, Tuple
 
 import torch
+import torch.nn as nn
+import torch.nn.functional as F
 from lightning import LightningModule
 from torchmetrics import MaxMetric, MeanMetric
 
 from torchmetrics.classification.accuracy import Accuracy
 from torchmetrics.segmentation import MeanIoU
 
-from src.models.components.loss import structure_loss
+from src.models.components.loss import FocalLoss
+import segmentation_models_pytorch as smp
 
 class SAM2LitModule(LightningModule):
     """Example of a `LightningModule` for MNIST classification.
@@ -65,12 +68,14 @@ class SAM2LitModule(LightningModule):
         self.net = net
 
         # loss function
-        self.criterion = structure_loss
+        # self.criterion = FocalLoss(alpha=0.05, reduction='mean', num_classes=num_classes) #nn.CrossEntropyLoss(ignore_index=255)
+
+        self.criterion = smp.losses.DiceLoss(smp.losses.MULTICLASS_MODE, from_logits=True)
 
         # metric objects for calculating and averaging accuracy across batches
-        self.train_acc = MeanIoU(num_classes=num_classes, input_format="index") #BinaryJaccardIndex() #Accuracy(task="binary", num_classes=num_classes)
-        self.val_acc = MeanIoU(num_classes=num_classes, input_format="index") #BinaryJaccardIndex() #Accuracy(task="binary", num_classes=num_classes)
-        self.test_acc = MeanIoU(num_classes=num_classes, input_format="index") #BinaryJaccardIndex() #Accuracy(task="binary", num_classes=num_classes)
+        self.train_acc = MeanIoU(num_classes=num_classes, input_format="index", per_class=True) #BinaryJaccardIndex() #Accuracy(task="binary", num_classes=num_classes)
+        self.val_acc = MeanIoU(num_classes=num_classes, input_format="index", per_class=True) #BinaryJaccardIndex() #Accuracy(task="binary", num_classes=num_classes)
+        self.test_acc = MeanIoU(num_classes=num_classes, input_format="index", per_class=True) #BinaryJaccardIndex() #Accuracy(task="binary", num_classes=num_classes)
 
         # for averaging loss across batches
         self.train_loss = MeanMetric()
@@ -87,6 +92,7 @@ class SAM2LitModule(LightningModule):
         :return: A tensor of logits.
         """
         return self.net(x)
+
 
     def on_train_start(self) -> None:
         """Lightning hook that is called when training begins."""
@@ -115,9 +121,14 @@ class SAM2LitModule(LightningModule):
         loss0 = self.criterion(pred0, y)
         loss1 = self.criterion(pred1, y)
         loss2 = self.criterion(pred2, y)
-        loss = loss0 + loss1 + loss2
-        preds = (pred0.sigmoid() > 0.5)
-        return loss, preds, y
+        loss = loss0.contiguous() + loss1.contiguous() + loss2.contiguous()
+
+        # Apply softmax to get probabilities for multi-class segmentation
+        pred_mask = pred0.softmax(dim=1)
+        # Convert probabilities to predicted class labels
+        pred_mask = pred_mask.argmax(dim=1)
+
+        return loss, pred_mask, y
 
     def training_step(
         self, batch: Tuple[torch.Tensor, torch.Tensor], batch_idx: int
@@ -133,9 +144,16 @@ class SAM2LitModule(LightningModule):
         # import ipdb; ipdb.set_trace()
         # update and log metrics
         self.train_loss(loss)
-        self.train_acc(preds.long(), targets.long())
-        self.log("train/loss", self.train_loss, on_step=False, on_epoch=True, prog_bar=True)
-        self.log("train/miou", self.train_acc, on_step=False, on_epoch=True, prog_bar=True)
+        ious = self.train_acc(preds.long(), targets.long())
+        valid_ious = ious[ious >= 0]  # 去掉 -1
+        mean_iou = valid_ious.mean() if len(valid_ious) > 0 else torch.tensor(0.0, device=ious.device)
+
+        self.log("train/loss", self.train_loss, on_step=True, on_epoch=True, prog_bar=True)
+        self.log("train/miou", mean_iou, on_step=True, on_epoch=True, prog_bar=True)
+        for i, iou in enumerate(ious):
+            self.log(f"train/miou_class_{i}", 0 if iou < 0 else iou, on_step=True, on_epoch=True, prog_bar=True)
+
+        # self.log("train/miou", self.train_acc, on_step=True, on_epoch=True, prog_bar=True)
 
         # return loss or backpropagation will fail
         return loss
@@ -155,17 +173,32 @@ class SAM2LitModule(LightningModule):
 
         # update and log metrics
         self.val_loss(loss)
-        self.val_acc(preds.long(), targets.long())
+
+        ious = self.val_acc(preds.long(), targets.long())  # [num_classes]
+        valid_ious = ious[ious >= 0]  # 去掉 -1
+        mean_iou = valid_ious.mean() if len(valid_ious) > 0 else torch.tensor(0.0, device=ious.device)
+
         self.log("val/loss", self.val_loss, on_step=False, on_epoch=True, prog_bar=True)
-        self.log("val/miou", self.val_acc, on_step=False, on_epoch=True, prog_bar=True)
+        self.log("val/miou", mean_iou, on_step=False, on_epoch=True, prog_bar=True)
+        for i, iou in enumerate(ious):
+            self.log(f"val/miou_class_{i}", 0 if iou < 0 else iou, on_step=True, on_epoch=True, prog_bar=True)
+
+        # self.log("val/loss", self.val_loss, on_step=True, on_epoch=True, prog_bar=True)
+        # self.log("val/miou", self.val_acc, on_step=True, on_epoch=True, prog_bar=True)
 
     def on_validation_epoch_end(self) -> None:
         "Lightning hook that is called when a validation epoch ends."
-        acc = self.val_acc.compute()  # get current val acc
-        self.val_acc_best(acc)  # update best so far val acc
-        # log `val_acc_best` as a value through `.compute()` method, instead of as a metric object
-        # otherwise metric would be reset by lightning after each epoch
+        ious = self.val_acc.compute()  # get current val acc
+        valid_ious = ious[ious >= 0]
+        mean_iou = valid_ious.mean() if len(valid_ious) > 0 else torch.tensor(0.0, device=ious.device)
+        self.val_acc_best(mean_iou)
         self.log("val/miou_best", self.val_acc_best.compute(), sync_dist=True, prog_bar=True)
+
+        # acc = self.val_acc.compute()  # get current val acc
+        # self.val_acc_best(acc)  # update best so far val acc
+        # # log `val_acc_best` as a value through `.compute()` method, instead of as a metric object
+        # # otherwise metric would be reset by lightning after each epoch
+        # self.log("val/miou_best", self.val_acc_best.compute(), sync_dist=True, prog_bar=True)
 
     def test_step(self, batch: Tuple[torch.Tensor, torch.Tensor], batch_idx: int) -> None:
         """Perform a single test step on a batch of data from the test set.
@@ -178,9 +211,19 @@ class SAM2LitModule(LightningModule):
 
         # update and log metrics
         self.test_loss(loss)
-        self.test_acc(preds.long(), targets.long())
+
+        ious = self.val_acc(preds.long(), targets.long())  # [num_classes]
+        valid_ious = ious[ious >= 0]  # 去掉 -1
+        mean_iou = valid_ious.mean() if len(valid_ious) > 0 else torch.tensor(0.0, device=ious.device)
+
         self.log("test/loss", self.test_loss, on_step=False, on_epoch=True, prog_bar=True)
-        self.log("test/miou", self.test_acc, on_step=False, on_epoch=True, prog_bar=True)
+        self.log("test/miou", mean_iou, on_step=False, on_epoch=True, prog_bar=True)
+        for i, iou in enumerate(ious):
+            self.log(f"test/miou_class_{i}", 0 if iou < 0 else iou, on_step=True, on_epoch=True, prog_bar=True)
+
+        # self.test_acc(preds.long(), targets.long())
+        # self.log("test/loss", self.test_loss, on_step=True, on_epoch=True, prog_bar=True)
+        # self.log("test/miou", self.test_acc, on_step=True, on_epoch=True, prog_bar=True)
 
     def on_test_epoch_end(self) -> None:
         """Lightning hook that is called when a test epoch ends."""

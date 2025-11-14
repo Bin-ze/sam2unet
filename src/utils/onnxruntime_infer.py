@@ -4,9 +4,9 @@ from ast import arg
 import onnxruntime
 import numpy as np
 import cv2
-from scipy.special import expit
+from scipy.special import expit, softmax
 import os
-
+import random
 from pathlib import Path
 
 class SAM2UNetInfer:
@@ -19,8 +19,10 @@ class SAM2UNetInfer:
         os.makedirs(args.save_path, exist_ok=True)
         self.save_path = Path(args.save_path)
         # visualize config
-        self.n_classes = 1
-        self.colors = [(0, 0, 0), (255, 0, 0), (0, 0, 142), (0, 0, 230), (106, 0, 228)]
+        self.n_classes = args.num_classes
+        self.colors = [(random.randint(0, 255),
+                        random.randint(0, 255),
+                        random.randint(0, 255)) for _ in range(self.n_classes + 1)]
 
 
     def get_input_details(self) -> None:
@@ -57,15 +59,18 @@ class SAM2UNetInfer:
         image = self.prepare_input(image)
         input_data = {self.input_names[0]: image}
         outputs = self.sess.run(self.output_names, input_data)
-        mask = outputs[0][0][0]
+        pred0 = outputs[0]
+        pred_mask = softmax(pred0, axis=1)
+        # Convert probabilities to predicted class labels
+        pred_mask = pred_mask.argmax(axis=1)
+
         # import ipdb; ipdb.set_trace()
         mask = cv2.resize(
-            mask,
+            pred_mask[0],
             dsize=(self.img_width, self.img_height),
-            interpolation=cv2.INTER_LINEAR
+            interpolation=cv2.INTER_NEAREST
         )
-        mask = expit(mask) > out_thresh# Sigmoid
-        
+
         return mask
 
     def single_infer(self, img_path: str, visualize: bool = False) -> np.ndarray:
@@ -80,14 +85,14 @@ class SAM2UNetInfer:
 
         return mask
 
-    def multi_infer(self, img_folder: str, shuffix: str = "*.jpg", visualize: bool = False) -> None:
+    def multi_infer(self, img_folder: str, shuffix: str = "*.png", visualize: bool = False) -> None:
         
         for img_path in Path(img_folder).glob(f'{shuffix}'):
             print(f"handle {img_path.name}")
             mask = self.single_infer(str(img_path), visualize=visualize)
         
         
-    def visualize_segmentation(self, segmentation: np.ndarray, image: np.ndarray = None,  alpha: float = 0.7) -> np.ndarray:
+    def visualize_segmentation(self, segmentation: np.ndarray, image: np.ndarray = None,  alpha: float = 0.8) -> np.ndarray:
         
         # 创建彩色分割结果
         H, W = segmentation.shape
@@ -115,12 +120,13 @@ class SAM2UNetInfer:
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--onnx_model_path", type=str, default="./sam2unet/sam2unet.onnx",
+    parser.add_argument("--onnx_model_path", type=str, default="./sam2unet_multi.onnx",
                     help="path to the checkpoint of sam2-unet")
-    parser.add_argument("--save_path", type=str, default='./visual_test',
+    parser.add_argument("--save_path", type=str, default='./visual_test_1',
                         help="path to save the predicted masks")
-    parser.add_argument("--image_path", type=str, default="./data/Photovoltaic_hotspot_segment_dataset_v2/test/images/", 
+    parser.add_argument("--image_path", type=str, default="/home/guozebin/workspace/sam2unet/dataset/NightCity-segment/test/images", 
                         help="path to the image files for testing")
+    parser.add_argument("--num_classes", type=int, default=21, help="num classes for dataset")
 
     args = parser.parse_args()
     

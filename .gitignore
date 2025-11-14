@@ -11,6 +11,6 @@ wheels/
 .vscode
 ckpts/
 *onnx
-data/
+dataset
 logs/
 visual_test/

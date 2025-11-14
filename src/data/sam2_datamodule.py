@@ -80,7 +80,7 @@ class SAM2DataModule(LightningDataModule):
 
         :return: The number of MNIST classes (10).
         """
-        return 10
+        return len(self.data_train.mask_values)
 
     def prepare_data(self) -> None:
         """Download data if needed. Lightning ensures that `self.prepare_data()` is called only
@@ -114,8 +114,8 @@ class SAM2DataModule(LightningDataModule):
         if not self.data_train and not self.data_val and not self.data_test:
             print(os.path.join(self.hparams.data_dir))
             self.data_train = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'train/images/'), gt_root=os.path.join(self.hparams.data_dir, 'train/masks/'), size=1024, mode='train')
-            self.data_val = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=1024, mode='val')
-            self.data_test = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=1024, mode='test')
+            self.data_val = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=1024, mode='val', mask_values=self.data_train.mask_values)
+            self.data_test = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=1024, mode='test', mask_values=self.data_train.mask_values)
 
     def train_dataloader(self) -> DataLoader[Any]:
         """Create and return the train dataloader.

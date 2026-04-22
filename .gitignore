@@ -13,4 +13,4 @@ ckpts/
 *onnx
 dataset
 logs/
-visual_test/
+visual_test*

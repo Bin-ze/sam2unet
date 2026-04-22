@@ -8,6 +8,7 @@ from scipy.special import expit, softmax
 import os
 import random
 from pathlib import Path
+from loguru import logger
 
 class SAM2UNetInfer:
     def __init__(self, args: argparse.Namespace) -> None:
@@ -32,7 +33,8 @@ class SAM2UNetInfer:
         self.input_shape = model_inputs[0].shape
         self.input_height = self.input_shape[2]
         self.input_width = self.input_shape[3]
-
+        logger.info(f"input shape {self.input_shape}")
+        
     def get_output_details(self) -> None:
         model_outputs = self.sess.get_outputs()
         self.output_names = [model_outputs[i].name for i in range(len(model_outputs))]
@@ -79,8 +81,9 @@ class SAM2UNetInfer:
         mask = self.infer(image)
         
         if visualize:
-            
-            overlay = self.visualize_segmentation(mask, image)
+            gt_path = img_path.replace("images", "masks")
+            gt = cv2.imread(gt_path, 0)
+            overlay = self.visualize_segmentation(mask, image, gt=gt)
             cv2.imwrite(f'{self.save_path}/{Path(img_path).name}', overlay)
 
         return mask
@@ -92,7 +95,7 @@ class SAM2UNetInfer:
             mask = self.single_infer(str(img_path), visualize=visualize)
         
         
-    def visualize_segmentation(self, segmentation: np.ndarray, image: np.ndarray = None,  alpha: float = 0.8) -> np.ndarray:
+    def visualize_segmentation(self, segmentation: np.ndarray, image: np.ndarray = None,  alpha: float = 0.8, gt: np.ndarray = None) -> np.ndarray:
         
         # 创建彩色分割结果
         H, W = segmentation.shape
@@ -100,6 +103,11 @@ class SAM2UNetInfer:
         for class_id in range(self.n_classes + 1):
             # if class_id == 0: continue
             segmentation_color[segmentation == class_id] = self.colors[class_id]
+        if gt is not None:
+            gt_color = np.zeros((H, W, 3), dtype=np.uint8)
+            for class_id in range(self.n_classes + 1):
+                # if class_id == 0: continue
+                gt_color[gt == class_id] = self.colors[class_id]
 
 
         if image is not None:
@@ -115,7 +123,10 @@ class SAM2UNetInfer:
         else:
             overlay = segmentation_color
 
-        return np.concat([overlay, image], 1)
+        if gt is not None:
+            return np.concat([overlay, gt_color, image], 1)
+        else:
+            return np.concat([overlay, image], 1)
 
 if __name__ == "__main__":
 

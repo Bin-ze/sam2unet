@@ -1,0 +1,18 @@
+_target_: src.models.dpt_module.DPTLitModule
+
+optimizer:
+  _target_: torch.optim.AdamW
+  _partial_: true
+  lr: 0.001
+  weight_decay: 5e-4
+
+scheduler:
+  _target_: torch.optim.lr_scheduler.CosineAnnealingLR
+  _partial_: true
+  T_max: 10
+  eta_min: 1.0e-7
+
+num_classes: 21
+
+# compile model for faster training with pytorch 2.0
+compile: false

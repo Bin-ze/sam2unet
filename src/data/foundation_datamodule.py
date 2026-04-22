@@ -2,14 +2,13 @@ from typing import Any, Dict, Optional, Tuple
 
 import os
 import torch
+from loguru import logger
 from lightning import LightningDataModule
 from torch.utils.data import ConcatDataset, DataLoader, Dataset, random_split
-from torchvision.datasets import MNIST
-from torchvision.transforms import transforms
 
-from src.data.components.dataset import FullDataset
+from src.data.components.dataset import FoundationDataset
 
-class SAM2DataModule(LightningDataModule):
+class FoundationDataModule(LightningDataModule):
     """
 
     A `LightningDataModule` implements 7 key methods:
@@ -51,10 +50,11 @@ class SAM2DataModule(LightningDataModule):
         self,
         data_dir: str = "data/",
         batch_size: int = 64,
+        image_size: int = 1024, 
         num_workers: int = 0,
         pin_memory: bool = False,
     ) -> None:
-        """Initialize a `MNISTDataModule`.
+        """Initialize a `FoundationDataModule`.
 
         :param data_dir: The data directory. Defaults to `"data/"`.
         :param batch_size: The batch size. Defaults to `64`.
@@ -112,10 +112,10 @@ class SAM2DataModule(LightningDataModule):
 
         # load and split datasets only if not loaded already
         if not self.data_train and not self.data_val and not self.data_test:
-            print(os.path.join(self.hparams.data_dir))
-            self.data_train = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'train/images/'), gt_root=os.path.join(self.hparams.data_dir, 'train/masks/'), size=1024, mode='train')
-            self.data_val = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=1024, mode='val', mask_values=self.data_train.mask_values)
-            self.data_test = FullDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=1024, mode='test', mask_values=self.data_train.mask_values)
+            logger.info(f"data root: {os.path.join(self.hparams.data_dir)}")
+            self.data_train = FoundationDataset(image_root=os.path.join(self.hparams.data_dir, 'train/images/'), gt_root=os.path.join(self.hparams.data_dir, 'train/masks/'), size=self.hparams.image_size, mode='train')
+            self.data_val = FoundationDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=self.hparams.image_size, mode='val', mask_values=self.data_train.mask_values)
+            self.data_test = FoundationDataset(image_root=os.path.join(self.hparams.data_dir, 'test/images/'), gt_root=os.path.join(self.hparams.data_dir, 'test/masks/'), size=self.hparams.image_size, mode='test', mask_values=self.data_train.mask_values)
 
     def train_dataloader(self) -> DataLoader[Any]:
         """Create and return the train dataloader.
@@ -182,4 +182,4 @@ class SAM2DataModule(LightningDataModule):
 
 
 if __name__ == "__main__":
-    _ = SAM2DataModule()
+    _ = FoundationDataModule()

@@ -6,7 +6,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import hydra
 from sam2.build_sam import build_sam2
-
+from loguru import logger
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
 
@@ -209,8 +209,10 @@ class SAM2UNet(nn.Module):
         """
         super(SAM2UNet, self).__init__()    
         if checkpoint_path:
+            logger.info("init sam2 model with pretrain")
             model = build_sam2(model_cfg, checkpoint_path)
         else:
+            logger.info("init sam2 model with random")
             model = build_sam2(model_cfg)
         # 删除不需要的SAM2模块，仅保留主干编码器
         del model.sam_mask_decoder
@@ -222,9 +224,10 @@ class SAM2UNet(nn.Module):
         del model.obj_ptr_proj
         del model.image_encoder.neck
         self.encoder: nn.Module = model.image_encoder.trunk
-        # 冻结编码器参数
-        for param in self.encoder.parameters():
-            param.requires_grad = False
+        if checkpoint_path:
+            # 冻结编码器参数
+            for param in self.encoder.parameters():
+                param.requires_grad = False
         # 用Adapter包装每个Block
         blocks: list = []
         for block in self.encoder.blocks:
@@ -234,11 +237,12 @@ class SAM2UNet(nn.Module):
         self.encoder.blocks: nn.Sequential = nn.Sequential(
             *blocks
         )
+        channel_list = self.encoder.channel_list
         # RFB多尺度特征提取
-        self.rfb1: RFB_modified = RFB_modified(96, 64)
-        self.rfb2: RFB_modified = RFB_modified(192, 64)
-        self.rfb3: RFB_modified = RFB_modified(384, 64)
-        self.rfb4: RFB_modified = RFB_modified(768, 64)
+        self.rfb1: RFB_modified = RFB_modified(channel_list[-1], 64)
+        self.rfb2: RFB_modified = RFB_modified(channel_list[-2], 64)
+        self.rfb3: RFB_modified = RFB_modified(channel_list[-3], 64)
+        self.rfb4: RFB_modified = RFB_modified(channel_list[-4], 64)
         # U-Net解码器上采样
         self.up1: Up = (Up(128, 64))
         self.up2: Up = (Up(128, 64))

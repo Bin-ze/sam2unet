@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-
+import segmentation_models_pytorch as smp
 
 def structure_loss(pred, mask):
     weit = 1 + 5*torch.abs(F.avg_pool2d(mask, kernel_size=31, stride=1, padding=15) - mask)
@@ -39,3 +39,46 @@ class FocalLoss(nn.Module):
             return torch.sum(loss_tmp)
         else:
             raise NotImplementedError(f"Invalid reduction mode: {self.reduction}")
+
+class CombinedFocalDiceLoss(nn.Module):
+    """
+    Dice Loss + Focal Loss
+    Args:
+        mode: "binary" / "multiclass" / "multilabel"
+        dice_weight: Dice loss 权重
+        focal_weight: Focal loss 权重
+        gamma: focal loss 的 γ 值（默认2强烈关注困难样本）
+        alpha: focal loss 中正负样本权重（用于小目标调优）
+    """
+    def __init__(self, 
+                 mode="binary", 
+                 from_logits=True,
+                 ignore_index=None, 
+                 dice_weight=0.5, 
+                 focal_weight=0.5,
+                 gamma=2.0,
+                 alpha=0.25):
+
+        super().__init__()
+
+        # Activation 需要和任务类型一致：
+        # binary：sigmoid
+        # multiclass：softmax
+        # multilabel：sigmoid
+        self.dice = smp.losses.DiceLoss(mode=mode, from_logits=from_logits, ignore_index=ignore_index)
+
+        self.focal = smp.losses.FocalLoss(
+            mode=mode,
+            gamma=gamma,
+            alpha=alpha
+        )
+
+        self.dice_weight = dice_weight
+        self.focal_weight = focal_weight
+
+    def forward(self, preds, targets):
+        loss_dice = self.dice(preds, targets)
+        loss_focal = self.focal(preds, targets)
+
+        loss = self.dice_weight * loss_dice + self.focal_weight * loss_focal
+        return loss

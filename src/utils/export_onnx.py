@@ -5,7 +5,7 @@ from typing import Tuple
 
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
-from src.models.components.model import SAM2UNet
+from src.models.components.sam2unet import SAM2UNet
 from src.models.sam2_module import SAM2LitModule
 
 def export_ckpt_to_onnx(

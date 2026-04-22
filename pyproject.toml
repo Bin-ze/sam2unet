@@ -13,6 +13,7 @@ dependencies = [
     "ipdb>=0.13.13",
     "lightning>=2.5.2",
     "loguru>=0.7.3",
+    "matplotlib>=3.10.7",
     "onnx>=1.18.0",
     "onnxruntime>=1.22.1",
     "onnxsim>=0.4.36",

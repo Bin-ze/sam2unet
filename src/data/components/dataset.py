@@ -4,116 +4,104 @@ import random
 import torch
 import os
 from PIL import Image
-from torchvision.transforms import InterpolationMode
 from torch.utils.data import Dataset
-from torchvision import transforms
-from PIL import Image
 from os.path import splitext, isfile, join
 from multiprocessing import Pool
 from loguru import logger
 from tqdm import tqdm
 from functools import partial
 from typing import Optional
-from collections import OrderedDict
-
-class ToTensor(object):
-    """
-    将图像和标签转换为Tensor。
-    """
-    def __call__(self, data: dict) -> dict:
-        image, label = data['image'], data['label']
-        return {'image': F.to_tensor(image), 'label': torch.from_numpy(np.array(label)).long()}
-
-
-class Resize(object):
-    """
-    调整图像和标签的尺寸。
-    """
-    def __init__(self, size: tuple[int, int]) -> None:
-        """
-        参数：
-            size (tuple): 目标尺寸 (高度, 宽度)
-        """
-        self.size = size
-
-    def __call__(self, data: dict) -> dict:
-        image, label = data['image'], data['label']
-        return {'image': F.resize(image, self.size), 'label': F.resize(label, self.size, interpolation=InterpolationMode.NEAREST)}
-
-
-class RandomHorizontalFlip(object):
-    """
-    随机水平翻转图像和标签。
-    """
-    def __init__(self, p: float = 0.5) -> None:
-        """
-        参数：
-            p (float): 翻转概率
-        """
-        self.p = p
-
-    def __call__(self, data: dict) -> dict:
-        image, label = data['image'], data['label']
-        if random.random() < self.p:
-            return {'image': F.hflip(image), 'label': F.hflip(label)}
-        return {'image': image, 'label': label}
-
-
-class RandomVerticalFlip(object):
-    """
-    随机垂直翻转图像和标签。
-    """
-    def __init__(self, p: float = 0.5) -> None:
-        """
-        参数：
-            p (float): 翻转概率
-        """
-        self.p = p
-
-    def __call__(self, data: dict) -> dict:
-        image, label = data['image'], data['label']
-        if random.random() < self.p:
-            return {'image': F.vflip(image), 'label': F.vflip(label)}
-        return {'image': image, 'label': label}
-
-
-class Normalize(object):
-    """
-    对图像进行归一化处理。
-    """
-    def __init__(self, mean: list[float] = [0.485, 0.456, 0.406], std: list[float] = [0.229, 0.224, 0.225]) -> None:
-        """
-        参数：
-            mean (list): 均值
-            std (list): 方差
-        """
-        self.mean = mean
-        self.std = std
-
-    def __call__(self, sample: dict) -> dict:
-        image, label = sample['image'], sample['label']
-        image = F.normalize(image, self.mean, self.std)
-        return {'image': image, 'label': label}
+from collections import OrderedDict, Counter
+import albumentations as A
+import cv2
     
+import matplotlib.pyplot as plt
+
+# Simple function to overlay mask on image for visualization
+def overlay_mask(image, mask, alpha=0.5, color=(0, 1, 0)): # Green overlay
+    # Convert mask to 3 channels if needed, ensure boolean type
+    mask_overlay = np.zeros_like(image, dtype=np.uint8)
+    # Create a color overlay where mask is > 0
+    mask_overlay[mask > 0] = (np.array(color) * 255).astype(np.uint8)
+
+    # Blend image and overlay
+    overlayed_image = cv2.addWeighted(image, 1, mask_overlay, alpha, 0)
+    return overlayed_image
+
+
+def visualize_segmentation(dataset, idx=0, samples=3):
+    # Make a copy of the transform list to modify for visualization
+    if isinstance(dataset.transform, A.Compose):
+        vis_transform_list = [
+            t for t in dataset.transform
+            if not isinstance(t, (A.Normalize, A.ToTensorV2))
+        ]
+        vis_transform = A.Compose(vis_transform_list)
+    else:
+        print("Warning: Could not automatically strip Normalize/ToTensor for visualization.")
+        vis_transform = dataset.transform
+
+    figure, ax = plt.subplots(samples + 1, 2, figsize=(8, 4 * (samples + 1)))
+
+    # --- Get the original image and mask --- #
+    original_transform = dataset.transform
+    dataset.transform = None # Temporarily disable for raw data access
+    image, mask = dataset[idx]
+    dataset.transform = original_transform # Restore
+
+    # Display original
+    ax[0, 0].imshow(image)
+    ax[0, 0].set_title("Original Image")
+    ax[0, 0].axis("off")
+    ax[0, 1].imshow(mask, cmap='gray') # Show mask directly
+    ax[0, 1].set_title("Original Mask")
+    ax[0, 1].axis("off")
+    # ax[0, 1].imshow(overlay_mask(image, mask)) # Or show overlay
+    # ax[0, 1].set_title("Original Overlay")
+
+    # --- Apply and display augmented versions --- #
+    for i in range(samples):
+        # Apply the visualization transform
+        if vis_transform:
+            augmented = vis_transform(image=image, mask=mask)
+            aug_image = augmented['image']
+            aug_mask = augmented['mask']
+        else:
+            aug_image, aug_mask = image, mask # Should not happen normally
+
+        # Display augmented image and mask
+        ax[i + 1, 0].imshow(aug_image)
+        ax[i + 1, 0].set_title(f"Augmented Image {i+1}")
+        ax[i + 1, 0].axis("off")
+
+        ax[i + 1, 1].imshow(aug_mask, cmap='gray') # Show mask directly
+        ax[i + 1, 1].set_title(f"Augmented Mask {i+1}")
+        ax[i + 1, 1].axis("off")
+        # ax[i+1, 1].imshow(overlay_mask(aug_image, aug_mask)) # Or show overlay
+        # ax[i+1, 1].set_title(f"Augmented Overlay {i+1}")
+
+
+    plt.tight_layout()
+    plt.savefig("debug_label.png")
+
 
 def load_mask(filename):
-    mask = Image.open(filename).convert('L')
+    mask = cv2.imread(filename, cv2.IMREAD_GRAYSCALE)
     return mask
 
-
 def unique_mask_values(mask_file):
-    mask = np.asarray(load_mask(mask_file))
+    mask = load_mask(mask_file)
     if mask.ndim == 2:
         return np.unique(mask)
     else:
         raise ValueError(f'Loaded masks should have 2 dimensions, found {mask.ndim}')
 
 
-class FullDataset(Dataset):
+class FoundationDataset(Dataset):
     """
     用于训练和验证的数据集类。
     """
-    def __init__(self, image_root: str, gt_root: str, size: int, mode: str, mask_values: list = [0, 1], 
+    def __init__(self, image_root: str, gt_root: str, size: int, mode: str, mask_values: list = None, 
                  use_cache: bool = True, cache_size: Optional[int] = None) -> None:
         """
         参数：
@@ -125,8 +113,8 @@ class FullDataset(Dataset):
             use_cache (bool): 是否启用缓存，默认为True
             cache_size (int, optional): 缓存大小（LRU缓存的最大条目数），None表示不限制
         """
-        self.images = [image_root + f for f in os.listdir(image_root) if f.endswith('.jpg') or f.endswith('.png')]
-        self.gts = [gt_root + f for f in os.listdir(gt_root) if f.endswith('.png')]
+        self.images = [join(image_root, f) for f in os.listdir(image_root) if f.endswith('.jpg') or f.endswith('.png')]
+        self.gts = [join(gt_root, f) for f in os.listdir(gt_root) if f.endswith('.png')]
         self.images = sorted(self.images)
         self.gts = sorted(self.gts)
 
@@ -137,6 +125,17 @@ class FullDataset(Dataset):
                     p.imap(partial(unique_mask_values), self.gts),
                     total=len(self.gts)
                 ))
+
+            # 合并统计
+            label_image_count = Counter()
+            for labels in unique:
+                for l in labels:
+                    label_image_count[l] += 1
+
+            logger.info("标签出现的图像数量统计如下：")
+            for label, count in sorted(label_image_count.items()):
+                logger.info(f"标签 {label}: {count} 张图像")
+
             self.mask_values = list(sorted(np.unique(np.concatenate(unique), axis=0).tolist()))
         else:
             self.mask_values = mask_values
@@ -153,20 +152,39 @@ class FullDataset(Dataset):
         
         # Transform设置
         if mode == 'train':
-            self.transform = transforms.Compose([
-                Resize((size, size)),
-                RandomHorizontalFlip(p=0.5),
-                RandomVerticalFlip(p=0.5),
-                ToTensor(),
-                Normalize()
+
+            self.transform = A.Compose([
+                # Resize shortest side of image and mask to TARGET_SIZE * 2, maintaining aspect ratio
+                A.SmallestMaxSize(max_size=size, p=1.0),
+                # Take a random crop
+                A.RandomCrop(height=size, width=size, p=1.0),
+                # Apply one of 8 random symmetries (flips/rotations)
+                A.SquareSymmetry(p=1.0), # Replaces Horizontal/Vertical Flips
+                # Optional: Further rotation if SquareSymmetry isn't sufficient or desired
+                # A.Rotate(limit=30, p=0.3),
+                # Optional: Image-only transforms (applied only to image)
+                A.RandomBrightnessContrast(p=0.3),
+                A.GaussNoise(std_range=(0.1, 0.2), p=0.2),
+                A.Perspective(p=0.5),
+                # --- Framework-specific steps ---
+                # Normalize image (mask is not normalized)
+                A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
+                # Convert image and mask to PyTorch tensors
+                A.ToTensorV2(),
             ])
+
         else:
-            self.transform = transforms.Compose([
-                Resize((size, size)),
-                ToTensor(),
-                Normalize()
+
+            self.transform = A.Compose([
+                A.SmallestMaxSize(max_size=size, p=1.0),
+                A.CenterCrop(height=size, width=size, p=1.0),
+                # No random cropping or geometric transforms
+                # Normalize image
+                A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
+                # Convert image to PyTorch tensor
+                A.ToTensorV2(),
             ])
-    
+
     def _create_cache(self):
         """创建缓存字典（LRU或普通字典）"""
         return OrderedDict() if self.cache_size is not None else {}
@@ -184,7 +202,7 @@ class FullDataset(Dataset):
         返回：
             加载的数据项
         """
-        if self.use_cache and idx in cache:
+        if self.use_cache and cache is not None and idx in cache:
             item = cache[idx]
             # 如果是OrderedDict，移动到末尾（标记为最近使用）
             if isinstance(cache, OrderedDict):
@@ -194,7 +212,7 @@ class FullDataset(Dataset):
         # 从磁盘加载
         item = loader_func(*loader_args)
         
-        if self.use_cache:
+        if self.use_cache and cache is not None:
             if self.cache_size is not None and isinstance(cache, OrderedDict):
                 # LRU缓存：如果达到上限，删除最旧的项
                 if len(cache) >= self.cache_size:
@@ -218,13 +236,17 @@ class FullDataset(Dataset):
         image = self._get_cached_item(
             idx, self._image_cache, self.rgb_loader, self.images[idx]
         )
-        label = self._get_cached_item(
+        mask = self._get_cached_item(
             idx, self._label_cache, self.gt_loader, self.gts[idx]
         )
-        
-        data = {'image': image, 'label': label}
-        data = self.transform(data)
-        return data['image'], data['label']
+        # Apply Albumentations transforms
+        if self.transform:
+            # Pass both image and mask
+            augmented = self.transform(image=image, mask=mask)
+            # Extract results
+            image = augmented['image']
+            mask = augmented['mask']
+        return image, mask
 
     def __len__(self) -> int:
         """
@@ -265,9 +287,9 @@ class FullDataset(Dataset):
         返回：
             Image.Image: RGB图像
         """
-        with open(path, 'rb') as f:
-            img = Image.open(f)
-            return img.convert('RGB')
+        image =  cv2.imread(path)
+        image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+        return image
 
     def gt_loader(self, path: str) -> Image.Image:
         """
@@ -277,10 +299,16 @@ class FullDataset(Dataset):
         返回：
             Image.Image: 灰度图像
         """
-        with open(path, 'rb') as f:
-            mask = Image.open(f).convert('L')
-            mask = np.array(mask).astype(np.uint8)
-            # remap
-            for i, v in enumerate(self.mask_values):
-                mask[mask == v] = i
-            return Image.fromarray(mask, mode='L')      
+        mask =  cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+        mask_remap = np.zeros_like(mask)
+        # remap
+        for i, v in enumerate(self.mask_values):
+            mask_remap[mask == v] = i
+        return mask_remap   
+
+if __name__ == "__main__":
+    dataset = FoundationDataset(image_root="/home/guozebin/workspace/sam2unet/dataset/NightCity-segment/train/images", 
+                        gt_root="/home/guozebin/workspace/sam2unet/dataset/NightCity-segment/train/masks", 
+                        size=512, 
+                        mode="train")
+    visualize_segmentation(dataset)
